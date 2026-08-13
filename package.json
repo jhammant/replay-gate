@@ -1,0 +1,48 @@
+{
+  "name": "replay-gate",
+  "version": "0.1.0",
+  "description": "Turn recorded sessions into regression tests: count the bugs your users actually hit, and refuse to print a count that cannot prove it would move.",
+  "keywords": [
+    "regression",
+    "replay",
+    "sessions",
+    "corpus",
+    "baseline",
+    "mutation-testing",
+    "metrics"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "replay-gate": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "test": "node --import tsx --test test/*.test.ts",
+    "example": "tsx src/cli.ts --config example/replay-gate.config.ts --root example/after",
+    "example:baseline": "tsx src/cli.ts --config example/replay-gate.config.ts --root example/after --baseline example/before"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
