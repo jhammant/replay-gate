@@ -20,8 +20,8 @@ const EXAMPLE = fileURLToPath(new URL('../example', import.meta.url));
 
 const cli = (args: string[]) =>
   run(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], { cwd: REPO }).then(
-    ({ stdout }) => ({ code: 0, stdout }),
-    (e: { code: number; stdout: string }) => ({ code: e.code, stdout: e.stdout }),
+    ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+    (e: { code: number; stdout: string; stderr: string }) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }),
   );
 
 test('the example gate measures the fixed checkout and proves every row', async () => {
@@ -98,4 +98,10 @@ test('--json emits the Outcome and nothing else', async () => {
   const parsed = JSON.parse(stdout);
   assert.equal(parsed.failed, false);
   assert.equal(parsed.rows.length, 3);
+});
+
+test('an unknown option is named and rejected', async () => {
+  const result = await cli(['--config', 'example/replay-gate.config.ts', '--root', 'example/after', '--baselines']);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /unknown option: --baselines/);
 });

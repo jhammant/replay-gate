@@ -66,49 +66,6 @@ test('a signature that reads the recording instead of the code prints BROKEN', a
   assert.equal(outcome.failures.length, 1);
 });
 
-test('a seed-proved signature whose predicate can never fire prints BROKEN', async () => {
-  const corpus = makeCorpus();
-  const gate = defineGate<Record_>({
-    corpus: [corpus.file],
-    signatures: [
-      {
-        id: 'never-fires',
-        measure: ({ records }) => records.filter((r) => (r as any).impossible === true).length,
-        // The seed does not trip the predicate, so the count cannot move.
-        prove: { seed: { id: 'seed', order: {} as Order, printedLines: 0 } },
-      },
-    ],
-  });
-
-  const outcome = await runGate(gate, { configDir: corpus.dir });
-  const r = row(outcome, 'never-fires');
-  assert.equal(r.verdict, 'broken');
-  assert.equal(r.count, undefined);
-  assert.match(r.detail, /never reacts/);
-  assert.equal(outcome.failed, true);
-});
-
-test('a seed that does trip the predicate proves the count, and it is reported', async () => {
-  const corpus = makeCorpus();
-  const gate = defineGate<any>({
-    corpus: [corpus.file],
-    signatures: [
-      {
-        id: 'truncated-care-text',
-        measure: ({ records }) => records.filter((r) => r.order.care.endsWith('…')).length,
-        prove: { seed: { id: 'seed', order: { common: 'x', latin: 'x', care: 'Full sun…' } } },
-      },
-    ],
-  });
-
-  const outcome = await runGate(gate, { configDir: corpus.dir });
-  const r = row(outcome, 'truncated-care-text');
-  assert.equal(r.verdict, 'counted');
-  assert.equal(r.count, 0, 'zero is a real count — the floor is not a failure');
-  assert.match(r.detail, /one seeded record moved it 0→1/);
-  assert.equal(outcome.failed, false);
-});
-
 test('a sabotage that lands on the count the real code already produces is refused', async () => {
   // The engine cannot tell "this signature is blind" from "this sabotage was a
   // no-op" — both look like a number that did not move — so it refuses both.
@@ -267,6 +224,49 @@ test('a module missing from one checkout prints n/a rather than vanishing', asyn
   assert.equal(outcome.failed, false, 'a checkout that cannot answer is not a regression');
 });
 
+test('a module missing from the checkout under test fails the run', async () => {
+  const corpus = makeCorpus();
+  const gate = defineGate<Record_>({
+    corpus: [corpus.file],
+    modules: MODULES,
+    signatures: [{ ...overflowing, cost: undefined }],
+  });
+  const outcome = await runGate(gate, { configDir: corpus.dir, root: makeCheckout(null) });
+
+  assert.equal(row(outcome, 'overflowing-labels').verdict, 'unavailable');
+  assert.equal(outcome.failed, true);
+  assert.ok(outcome.failures.some((f) => /overflowing-labels.*checkout under test.*unavailable/.test(f)));
+});
+
+test('a saturated sabotage is diagnosed and does not hide a paired trade', async () => {
+  const corpus = makeCorpus();
+  const apparentFix: Signature<Record_> = {
+    id: 'apparent-fix',
+    measure: ({ records, modules }) => records.filter((r) => modules.label.careTag(r.order)).length,
+    prove: { break: 'label.careTag', with: () => () => 'care' },
+    cost: 'labels-with-care',
+  };
+  const gate = defineGate<Record_>({ corpus: [corpus.file], modules: MODULES, signatures: [apparentFix, withCare] });
+  const outcome = await runGate(gate, {
+    configDir: corpus.dir,
+    baseline: makeCheckout(CHECKOUTS.before),
+    root: makeCheckout(CHECKOUTS.lazy),
+  });
+
+  const result = row(outcome, 'apparent-fix');
+  assert.deepEqual(
+    {
+      diagnosed: /sabotaging .* also produced the ceiling count 40/.test(result.detail),
+      trade: outcome.failures.some((f) =>
+        /apparent-fix improved \(40→0\) by making labels-with-care worse \(40→0\)/.test(f),
+      ),
+    },
+    { diagnosed: true, trade: true },
+    outcome.failures.join('; '),
+  );
+  assert.equal(result.count, undefined, 'the internal trade calculation must not publish an unproved count');
+});
+
 test('a signature whose measure throws is broken, not silently zero', async () => {
   const corpus = makeCorpus();
   const gate = defineGate<Record_>({
@@ -299,22 +299,23 @@ test('a corpus record of any shape is passed through untouched', async () => {
   const seen: Record_[][] = [];
   const gate = defineGate<Record_>({
     corpus: [corpus.file],
+    modules: MODULES,
     signatures: [
       {
         id: 'shape',
-        measure: ({ records }) => {
+        measure: ({ records, modules }) => {
           seen.push(records);
-          return records.length;
+          return records.filter((r) => modules.label.careTag(r.order)).length;
         },
-        prove: { seed: corpus.records[0] },
+        prove: { break: 'label.careTag', with: () => () => '' },
       },
     ],
   });
-  const outcome = await runGate(gate, { configDir: corpus.dir });
+  const outcome = await runGate(gate, { configDir: corpus.dir, root: makeCheckout(CHECKOUTS.before) });
 
   assert.equal(row(outcome, 'shape').count, 3);
   assert.deepEqual(seen[0], corpus.records, 'records arrive exactly as recorded — no schema imposed');
-  assert.equal(seen[1].length, 4, 'the proof pass is the same records plus the seed');
+  assert.deepEqual(seen[1], corpus.records, 'the proof pass receives the same untouched records');
 });
 
 test('a malformed corpus line names the file and line', async () => {
@@ -323,7 +324,8 @@ test('a malformed corpus line names the file and line', async () => {
   appendFileSync(`${corpus.dir}/${corpus.file}`, '{ not json\n');
   const gate = defineGate<Record_>({
     corpus: [corpus.file],
-    signatures: [{ id: 's', measure: () => 1, prove: { seed: corpus.records[0] } }],
+    modules: MODULES,
+    signatures: [{ id: 's', measure: () => 1, prove: { break: 'label.layout', with: () => () => 0 } }],
   });
   await assert.rejects(runGate(gate, { configDir: corpus.dir }), /labels\.jsonl:3 is not valid JSON/);
 });
@@ -335,7 +337,7 @@ test('a malformed corpus line names the file and line', async () => {
 const minimal = (over: Partial<Signature<any>>) => ({
   corpus: ['x.jsonl'],
   modules: MODULES,
-  signatures: [{ id: 's', measure: () => 0, prove: { seed: {} }, ...over } as Signature<any>],
+  signatures: [{ id: 's', measure: () => 0, prove: { break: 'label.layout', with: () => () => 0 }, ...over } as Signature<any>],
 });
 
 test('defineGate rejects a break alias that is not a declared module', () => {
@@ -353,14 +355,19 @@ test('defineGate rejects a signature with no proof at all', () => {
   assert.throws(() => defineGate(minimal({ prove: undefined as any })), /cannot be shown to move/);
 });
 
+test('defineGate rejects seed proofs because they do not establish code dependence', () => {
+  assert.throws(() => defineGate(minimal({ prove: { seed: {} } as any })), /prove must use.*break/);
+});
+
 test('defineGate rejects duplicate ids and an empty corpus', () => {
   assert.throws(
     () =>
       defineGate({
         corpus: ['x.jsonl'],
+        modules: MODULES,
         signatures: [
-          { id: 'dup', measure: () => 0, prove: { seed: {} } },
-          { id: 'dup', measure: () => 0, prove: { seed: {} } },
+          { id: 'dup', measure: () => 0, prove: { break: 'label.layout', with: () => () => 0 } },
+          { id: 'dup', measure: () => 0, prove: { break: 'label.layout', with: () => () => 0 } },
         ],
       }),
     /duplicate signature id: dup/,

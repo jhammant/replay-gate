@@ -4,8 +4,7 @@
  * A signature structurally unable to observe your change reports "no change",
  * which is indistinguishable from "your fix did nothing" — and those two
  * readings point in opposite directions. So before any count is trusted, the
- * code it depends on is sabotaged (or a record is seeded) and the number is
- * required to MOVE.
+ * code it depends on is sabotaged and the number is required to MOVE.
  */
 
 import { resolve } from 'node:path';
@@ -18,13 +17,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const way = (s: Signature<any>) => s.direction ?? 'lower-better';
 /** Worst verdict wins when two checkouts disagree. */
 const RANK = { broken: 0, unavailable: 1, counted: 2 } as const;
-/** A broken side is built without a count, so no caller can print one. */
+/** Outcome rows expose a count only for a counted side. */
 const side = (verdict: Side['verdict'], detail: string, count?: number): Side => ({ verdict, detail, count });
 
 async function measure(sig: Signature<any>, records: unknown[], modules: Modules, missing: string[]): Promise<Side> {
-  const point = 'break' in sig.prove ? sig.prove.break : null;
-  const alias = point ? point.slice(0, point.indexOf('.')) : null;
-  if (alias && missing.includes(alias)) return side('unavailable', `this checkout has no "${alias}" module`);
+  const point = sig.prove.break;
+  const alias = point.slice(0, point.indexOf('.'));
+  if (missing.includes(alias)) return side('unavailable', `this checkout has no "${alias}" module`);
 
   let count: number;
   try {
@@ -36,30 +35,19 @@ async function measure(sig: Signature<any>, records: unknown[], modules: Modules
   }
   if (!Number.isFinite(count)) return side('broken', `measure returned ${String(count)}, not a number`);
 
-  // ── the proof: this number is required to react to something ───────────
+  // ── the proof: this number is required to react to the code ────────────
   let moved: number;
-  if (point) {
-    const sabotaged = withBreak(modules, point, (sig.prove as { with: (o: unknown) => unknown }).with);
-    try {
-      moved = await sig.measure({ records, modules: sabotaged });
-    } catch (e) {
-      // Reading a sabotaged export hard enough to crash is still reading it.
-      return side('counted', `proof: breaking ${point} made it throw (${message(e)})`, count);
-    }
-    return moved !== count
-      ? side('counted', `proof: breaking ${point} moved it ${count}→${moved}`, count)
-      : side('broken', `sabotaging ${point} left the count at ${count}; this signature never observes the code it claims to measure`);
-  }
-
-  const { seed } = sig.prove as { seed: unknown };
+  const sabotaged = withBreak(modules, point, sig.prove.with);
   try {
-    moved = await sig.measure({ records: [...records, seed], modules });
+    moved = await sig.measure({ records, modules: sabotaged });
   } catch (e) {
-    return side('broken', `the seeded record made measure throw — ${message(e)}`);
+    // Reading a sabotaged export hard enough to crash is still reading it.
+    return side('counted', `proof: breaking ${point} made it throw (${message(e)})`, count);
   }
-  return moved !== count
-    ? side('counted', `proof: one seeded record moved it ${count}→${moved}`, count)
-    : side('broken', `the seeded record left the count at ${count}; this signature never reacts to a record that should trip it`);
+  if (moved !== count) return side('counted', `proof: breaking ${point} moved it ${count}→${moved}`, count);
+  return count === records.length
+    ? side('broken', `sabotaging ${point} also produced the ceiling count ${count}; choose a sabotage below the ceiling`, count)
+    : side('broken', `sabotaging ${point} left the count at ${count}; this signature never observes the code it claims to measure`);
 }
 
 async function measureSide(gate: Gate<any>, records: unknown[], root: string): Promise<Map<string, Side>> {
@@ -98,6 +86,7 @@ export async function runGate(
     }
     rows.push(row);
     if (worse.verdict === 'broken') failures.push(`${sig.id} is not measurable — ${detail}`);
+    if (c.verdict === 'unavailable') failures.push(`${sig.id}: checkout under test is unavailable — ${c.detail}`);
     if (worse.verdict !== 'counted' || !b) continue;
     const d = c.count! - b.count!;
     const wrongWay = way(sig) === 'lower-better' ? d > 0 : d < 0;
@@ -110,7 +99,7 @@ export async function runGate(
     if (!cost) continue;
     const g = { c: now.get(sig.id)!, b: was!.get(sig.id)! };
     const p = { c: now.get(cost.id)!, b: was!.get(cost.id)! };
-    if ([g.c, g.b, p.c, p.b].some((x) => x.verdict !== 'counted')) continue;
+    if ([g.c, g.b, p.c, p.b].some((x) => x.count === undefined)) continue;
     const gd = g.c.count! - g.b.count!;
     const pd = p.c.count! - p.b.count!;
     const improved = way(sig) === 'must-not-fall' ? gd > 0 : gd < 0;

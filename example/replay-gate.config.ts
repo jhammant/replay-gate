@@ -21,19 +21,6 @@ interface PrintRequest {
   printedLines: number;
 }
 
-const longWinded: PrintRequest = {
-  id: 'seed',
-  at: '2026-03-01T00:00:00Z',
-  station: 'seed',
-  order: {
-    common: 'Seed Order',
-    latin: 'Semper exemplum',
-    care: 'A care note so long that no stock could ever carry it, '.repeat(4),
-    pot: '2L',
-  },
-  printedLines: 0,
-};
-
 export default defineGate<PrintRequest>({
   corpus: ['./recordings/labels.jsonl'],
   modules: { label: './src/label.ts' },
@@ -63,8 +50,7 @@ export default defineGate<PrintRequest>({
       title: 'care instructions truncated to make them fit',
       measure: ({ records, modules }) =>
         records.filter((r) => modules.label.careTag(r.order).endsWith('…')).length,
-      // No module to sabotage here — prove it with a record it must react to.
-      prove: { seed: longWinded },
+      prove: { break: 'label.careTag', with: () => () => 'cut short…' },
     },
   ],
 });

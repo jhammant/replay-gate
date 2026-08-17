@@ -8,13 +8,13 @@ refuse to print any count that can't prove it would move if the code did.
 npm install --save-dev replay-gate
 ```
 
-```ts
-// replay-gate.config.ts — recordings from a plant-nursery label printer
+```js
+// replay-gate.config.mjs — recordings from a plant-nursery label printer
 import { defineGate } from 'replay-gate';
 
 export default defineGate({
   corpus: ['./recordings/labels.jsonl'], // one JSON value per line, any shape
-  modules: { label: './src/label.ts' },  // resolved inside the checkout measured
+  modules: { label: './src/label.mjs' }, // resolved inside the checkout measured
   signatures: [{
     id: 'overflowing-labels',            // labels that overrun the 4-line stock
     measure: ({ records }) =>
@@ -69,8 +69,8 @@ The catch is that a signature which *cannot* observe your change reports "no
 change" — exactly what a signature reporting a genuine no-op reports. One says
 go build something else; the other says you already fixed it and your ruler is
 broken, and from the number alone they are identical. So every count is checked
-before it is shown: sabotage the code it depends on, or feed it a record it must
-react to, and require the number to move. If it doesn't, you get BROKEN and a
+before it is shown: sabotage the code it depends on and require the number to
+move. If it doesn't, you get BROKEN and a
 non-zero exit — never a number.
 
 ## API
@@ -91,7 +91,7 @@ Five exports: `defineGate`, `runGate`, and the types `Gate`, `Signature`, `Outco
 | `id` | stable name, used in output and failures. |
 | `title` | optional description, shown when the row fails. |
 | `measure({records, modules})` | return a number. Reach your code **only** through `modules` — a bare `import` resolves against the current checkout even while the baseline is being measured, and every number becomes a blend. |
-| `prove` | `{break: 'alias.export', with: (original) => replacement}` to sabotage, or `{seed: record}` for a record the count must react to. Required. |
+| `prove` | `{break: 'alias.export', with: (original) => replacement}` to sabotage code. Required. |
 | `direction` | `'lower-better'` (default) or `'must-not-fall'`. |
 | `cost` | id of a signature this one may not be improved at the expense of. |
 
@@ -112,8 +112,8 @@ labels-with-care worse (118→0)`.
   a blind signature.
 - Feed it raw stored payloads, not rendered output: anything rebuilt from a
   rendered view has already been through the transforms you're measuring.
-- Node ≥ 20.6, zero runtime dependencies. A `.ts` gate file needs a loader such
-  as `tsx`; a `.mjs` gate file runs bare.
+- Node ≥ 20.6, zero runtime dependencies. Use a `.mjs` gate file with the CLI;
+  a `.ts` gate needs a TypeScript loader such as `tsx`.
 - `npm run example` runs the worked example in [`example/`](./example): 118
   recordings, three signatures, two checkouts.
 

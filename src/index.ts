@@ -24,9 +24,7 @@ export interface Signature<R = unknown> {
    */
   measure(ctx: { records: R[]; modules: Record<string, any> }): number | Promise<number>;
   /** How this count is shown to move. No proof, no count. */
-  prove:
-    | { break: string; with: (original: unknown) => unknown } // "alias.export" to sabotage
-    | { seed: R }; // a record the count must react to
+  prove: { break: string; with: (original: unknown) => unknown }; // "alias.export" to sabotage
   /** Which way is bad. Default: the count going up. */
   direction?: 'lower-better' | 'must-not-fall';
   /** Id of the signature this one is allowed to trade against. */
@@ -60,13 +58,14 @@ export function defineGate<R = unknown>(gate: Gate<R>): Gate<R> {
     ids.add(s.id);
     if (typeof s.measure !== 'function') err(`${s.id}: measure must be a function`);
     if (!s.prove) err(`${s.id}: no prove — a count that cannot be shown to move is never reported`);
-    else if ('break' in s.prove) {
+    else {
+      if (!('break' in s.prove)) err(`${s.id}: prove must use { break, with } to establish code dependence`);
       const dot = s.prove.break.indexOf('.');
       if (dot <= 0 || dot === s.prove.break.length - 1) err(`${s.id}: prove.break must be "alias.export"`);
       const alias = s.prove.break.slice(0, dot);
       if (!gate.modules?.[alias]) err(`${s.id}: prove.break names "${alias}", which is not in modules`);
       if (typeof s.prove.with !== 'function') err(`${s.id}: prove.break needs a "with" function`);
-    } else if (!('seed' in s.prove)) err(`${s.id}: prove must be { break, with } or { seed }`);
+    }
   }
   for (const s of gate.signatures) {
     if (s.cost && !ids.has(s.cost)) err(`${s.id}: cost names "${s.cost}", which is not a signature id`);

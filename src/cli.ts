@@ -24,6 +24,7 @@ const argv = process.argv.slice(2);
 const flag = (name: string) => argv.includes(name);
 const opt = (name: string) => (argv.indexOf(name) >= 0 ? argv[argv.indexOf(name) + 1] : undefined);
 const NAMES = ['replay-gate.config.ts', 'replay-gate.config.mjs', 'replay-gate.config.js'];
+const OPTIONS = new Set(['-h', '--help', '--config', '--root', '--baseline', '--json']);
 
 function findGateFile(): string {
   const given = opt('--config');
@@ -34,6 +35,8 @@ function findGateFile(): string {
 }
 
 async function main(): Promise<number> {
+  const unknown = argv.find((a) => a.startsWith('-') && !OPTIONS.has(a));
+  if (unknown) throw new Error(`unknown option: ${unknown}`);
   if (flag('-h') || flag('--help')) return console.log(USAGE), 0;
   const gateFile = findGateFile();
   const loaded = (await import(pathToFileURL(gateFile).href).catch((e: NodeJS.ErrnoException) => {
